@@ -1,35 +1,17 @@
 package main
 
 import (
-	"bufio"
-	"fmt"
-	"os"
+	"time"
+
+	"github.com/salehmotiwala/go-pokedex/internal/pokeapi"
 )
 
 func main() {
-	scanner := bufio.NewScanner(os.Stdin)
-	supportedCommands := getCommands()
-	config := config{}
-
-	for {
-		fmt.Print("Pokedex > ")
-		scanner.Scan()
-
-		input := scanner.Text()
-		cleanedInput := cleanInput(input)
-		cmd := cleanedInput[0]
-
-		cmdDetails, exists := supportedCommands[cmd]
-
-		if !exists {
-			fmt.Println("Unknown command")
-			continue
-		}
-
-		err := cmdDetails.callback(&config)
-
-		if err != nil {
-			fmt.Printf("%v", err)
-		}
+	pokeClient := pokeapi.NewClient(5*time.Second, time.Minute*5)
+	cfg := &config{
+		pokeapiClient: pokeClient,
+		pokedex:       make(map[string]pokeapi.Pokemon),
 	}
+
+	startRepl(cfg)
 }

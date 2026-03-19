@@ -1,136 +1,66 @@
 package main
 
 import (
-	"encoding/json"
+	"bufio"
 	"fmt"
-	"net/http"
 	"os"
 	"strings"
+
+	"github.com/salehmotiwala/go-pokedex/internal/pokeapi"
 )
+
+type config struct {
+	pokeapiClient    pokeapi.Client
+	nextLocationsURL *string
+	prevLocationsURL *string
+	pokedex          map[string]pokeapi.Pokemon
+}
+
+func startRepl(cfg *config) {
+	reader := bufio.NewScanner(os.Stdin)
+	for {
+		fmt.Print("Pokedex > ")
+		reader.Scan()
+
+		words := cleanInput(reader.Text())
+		if len(words) == 0 {
+			continue
+		}
+
+		commandName := words[0]
+		args := []string{}
+		if len(words) > 1 {
+			args = words[1:]
+		}
+
+		command, exists := getCommands()[commandName]
+		if exists {
+			err := command.callback(cfg, args...)
+			if err != nil {
+				fmt.Println(err)
+			}
+			continue
+		} else {
+			fmt.Println("Unknown command")
+			continue
+		}
+	}
+}
+
+func cleanInput(text string) []string {
+	output := strings.ToLower(text)
+	words := strings.Fields(output)
+	return words
+}
 
 type cliCommand struct {
 	name        string
 	description string
-	callback    func(*config) error
-}
-
-type config struct {
-	Next     string
-	Previous string
-}
-
-type areaResponse struct {
-	Next     string `json:"next"`
-	Previous string `json:"previous"`
-	Results  []struct {
-		Name string `json:"name"`
-		Url  string `json:"url"`
-	} `json:"results"`
-}
-
-func cleanInput(text string) []string {
-	trimmed := strings.Trim(text, " ")
-	trimmed = strings.ToLower(trimmed)
-
-	return strings.Fields(trimmed)
-}
-
-func commandExit(c *config) error {
-	fmt.Println("Closing the Pokedex... Goodbye!")
-	os.Exit(0)
-
-	return nil
-}
-
-func commandHelp(c *config) error {
-	message := `Welcome to the Pokedex!
-Usage:
-
-`
-
-	builder := &strings.Builder{}
-	builder.WriteString(message)
-
-	commands := getCommands()
-
-	for _, val := range commands {
-		builder.WriteString(fmt.Sprintf("%s: %s\n", val.name, val.description))
-	}
-
-	message = builder.String()
-
-	fmt.Println(message)
-
-	return nil
-}
-
-func commandMap(c *config) error {
-	baseUrl := "https://pokeapi.co/api/v2/location-area"
-
-	if c.Next != "" {
-		baseUrl = c.Next
-	}
-
-	return fetchAndPrint(baseUrl, c)
-}
-
-func commandMapb(c *config) error {
-	if c.Previous == "" {
-		fmt.Println("You're on the first page")
-		return nil
-	}
-
-	return fetchAndPrint(c.Previous, c)
-}
-
-func getAreas(url string) (areaResponse, error) {
-	var areas areaResponse
-	res, err := http.Get(url)
-
-	if err != nil {
-		return areas, err
-	}
-
-	defer res.Body.Close()
-
-	if res.StatusCode != http.StatusOK {
-		return areas, fmt.Errorf("Failed to fetch. Server responded with code %d", res.StatusCode)
-	}
-
-	decoder := json.NewDecoder(res.Body)
-
-	if err := decoder.Decode(&areas); err != nil {
-		return areas, err
-	}
-
-	return areas, nil
-}
-
-func fetchAndPrint(url string, c *config) error {
-	areas, err := getAreas(url)
-
-	if err != nil {
-		return err
-	}
-
-	for _, area := range areas.Results {
-		fmt.Println(area.Name)
-	}
-
-	c.Next = areas.Next
-	c.Previous = areas.Previous
-
-	return nil
+	callback    func(*config, ...string) error
 }
 
 func getCommands() map[string]cliCommand {
 	return map[string]cliCommand{
-		"exit": {
-			name:        "exit",
-			description: "Exit the Pokedex",
-			callback:    commandExit,
-		},
-
 		"help": {
 			name:        "help",
 			description: "Displays a help message",
@@ -138,13 +68,38 @@ func getCommands() map[string]cliCommand {
 		},
 		"map": {
 			name:        "map",
-			description: "Displays 20 areas",
-			callback:    commandMap,
+			description: "Get the next page of locations",
+			callback:    commandMapf,
 		},
 		"mapb": {
 			name:        "mapb",
-			description: "Displays previous 20 areas",
+			description: "Get the previous page of locations",
 			callback:    commandMapb,
+		},
+		"explore": {
+			name:        "explore <location_name>",
+			description: "Explore a location",
+			callback:    commandExplore,
+		},
+		"catch": {
+			name:        "catch <pokemon_name>",
+			description: "Catch a pokemon",
+			callback:    commandCatch,
+		},
+		"pokedex": {
+			name:        "pokedex",
+			description: "View your pokedex",
+			callback:    commandPokedex,
+		},
+		"inspect": {
+			name:        "inspect <pokemon_name>",
+			description: "Inspect a caught pokemon",
+			callback:    commandInspect,
+		},
+		"exit": {
+			name:        "exit",
+			description: "Exit the Pokedex",
+			callback:    commandExit,
 		},
 	}
 }
